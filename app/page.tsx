@@ -36,6 +36,7 @@ export default function DashboardPage() {
 
     // Setters
     setInitializing,
+    setEntityMap,
     setReadyProfiles,
     setMobileTab,
     setBlueprintOpen,
@@ -71,8 +72,25 @@ export default function DashboardPage() {
   const collisionService = new CollisionService(addLog);
 
   // Handle entity updates from WebSocket
-  const handleEntityUpdate = (payload: any) => {
-    updateEntities(payload.tenant_id, payload);
+  const handleEntityUpdate = (u: any) => {
+    setEntityMap(
+      (prev) =>
+        new Map(
+          [...prev].map(([id, list]) => [
+            id,
+            list.map((e) =>
+              e.id === u.entity_id
+                ? {
+                    ...e,
+                    currentState: u.new_state,
+                    version: u.version,
+                    attributes: u.attributes,
+                  }
+                : e,
+            ),
+          ]),
+        ),
+    );
   };
 
   // Boot all profiles on mount
@@ -86,10 +104,11 @@ export default function DashboardPage() {
       );
 
       results.forEach((cache, index) => {
-        if (cache) {
-          const profile = PROFILES[index];
-          setReadyProfiles((prev) => new Set([...prev, profile.id]));
-        }
+        if (!cache) return;
+        const profile = PROFILES[index];
+        cacheRef.current.set(profile.id, cache); // saves tokens, blueprint, sockets
+        updateEntities(profile.id, cache.entities); // fills the tables
+        setReadyProfiles((prev) => new Set([...prev, profile.id]));
       });
 
       addLog(makeLog("success", "All workspaces ready", "system"));
