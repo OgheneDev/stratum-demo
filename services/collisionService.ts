@@ -5,8 +5,10 @@ import type {
   LogEntry,
   TransitionRule,
 } from "@/types";
-import { fetchEntities, mutateEntity } from "@/lib/api";
+import { createEntity, fetchEntities, mutateEntity } from "@/lib/api";
 import { makeLog } from "@/lib/logger";
+
+type MutationResult = Awaited<ReturnType<typeof mutateEntity>>;
 
 export class CollisionService {
   constructor(private addLog: (log: LogEntry) => void) {}
@@ -18,6 +20,7 @@ export class CollisionService {
     profileId: string,
     aliceRole: string,
     bobRole: string,
+    seedAttributes: Record<string, unknown>,
     onEntityUpdate: (profileId: string, entities: WorkflowEntity[]) => void,
     onOutcomeUpdate: (
       alice: "idle" | "winner" | "loser",
@@ -31,24 +34,56 @@ export class CollisionService {
       onEntityUpdate(profileId, freshEntities);
     }
 
-    // Find target and rule
-    const { target, rule } = this.findCollisionTarget(
-      freshEntities,
-      blueprint,
-      aliceRole,
-      bobRole,
+    // Both operators must be allowed to make the move. Otherwise one of them is
+    // rejected for their role and the race proves nothing about versions.
+    const sharedRules = blueprint.transitions.filter(
+      (t) =>
+        t.allowed_roles.includes(aliceRole) &&
+        t.allowed_roles.includes(bobRole),
     );
-
-    if (!target || !rule) {
+    if (sharedRules.length === 0) {
       this.addLog(
         makeLog(
           "error",
-          "No entity in a mutable state for current actors — all may be at terminal states",
+          "No transition in this blueprint is open to both operators",
           "system",
         ),
       );
       return;
     }
+
+    let target = freshEntities.find((e) =>
+      sharedRules.some((t) => t.from_state === e.currentState),
+    );
+
+    // Earlier races may have moved every entity past the shared steps.
+    if (!target) {
+      try {
+        target = await createEntity(
+          tokens.alice,
+          entityType,
+          sharedRules[0].from_state,
+          seedAttributes,
+        );
+      } catch {
+        this.addLog(
+          makeLog("error", "Could not add an entity for the race", "system"),
+        );
+        return;
+      }
+      onEntityUpdate(profileId, [target, ...freshEntities]);
+      this.addLog(
+        makeLog(
+          "info",
+          `Added entity ${target.id.slice(0, 8)}… for the race`,
+          "system",
+          `state: ${target.currentState}`,
+        ),
+      );
+    }
+
+    const { currentState } = target;
+    const rule = sharedRules.find((t) => t.from_state === currentState)!;
 
     // Set up collision state
     onOutcomeUpdate("idle", "idle", target.id);
@@ -85,52 +120,6 @@ export class CollisionService {
       target,
       onOutcomeUpdate,
     );
-  }
-
-  private findCollisionTarget(
-    entities: WorkflowEntity[],
-    blueprint: BlueprintConfig,
-    aliceRole: string,
-    bobRole: string,
-  ): { target: WorkflowEntity | null; rule: TransitionRule | null } {
-    // Try to find a transition both can perform
-    let target = entities.find((e) =>
-      blueprint.transitions.some(
-        (t) =>
-          t.from_state === e.currentState &&
-          t.allowed_roles.includes(aliceRole) &&
-          t.allowed_roles.includes(bobRole),
-      ),
-    );
-
-    let rule = target
-      ? blueprint.transitions.find(
-          (t) =>
-            t.from_state === target!.currentState &&
-            t.allowed_roles.includes(aliceRole) &&
-            t.allowed_roles.includes(bobRole),
-        )
-      : undefined;
-
-    // Fallback: find any transition Alice can do
-    if (!target || !rule) {
-      target = entities.find((e) =>
-        blueprint.transitions.some(
-          (t) =>
-            t.from_state === e.currentState &&
-            t.allowed_roles.includes(aliceRole),
-        ),
-      );
-      rule = target
-        ? blueprint.transitions.find(
-            (t) =>
-              t.from_state === target!.currentState &&
-              t.allowed_roles.includes(aliceRole),
-          )
-        : undefined;
-    }
-
-    return { target: target || null, rule: rule || null };
   }
 
   private buildPayload(
@@ -179,8 +168,8 @@ export class CollisionService {
   }
 
   private processCollisionResults(
-    aliceResult: any,
-    bobResult: any,
+    aliceResult: MutationResult,
+    bobResult: MutationResult,
     target: WorkflowEntity,
     onOutcomeUpdate: (
       alice: "idle" | "winner" | "loser",
@@ -188,43 +177,59 @@ export class CollisionService {
       entityId?: string,
     ) => void,
   ) {
-    if (aliceResult.success) {
-      onOutcomeUpdate("winner", "loser", target.id);
-      this.addLog(
-        makeLog(
-          "success",
-          `Alice committed — v${aliceResult.entity?.version}`,
-          "alice",
-          `state: ${aliceResult.entity?.currentState}`,
-        ),
-      );
-    } else if (bobResult.success) {
-      onOutcomeUpdate("loser", "winner", target.id);
-      this.addLog(
-        makeLog(
-          "success",
-          `Bob committed — v${bobResult.entity?.version}`,
-          "bob",
-          `state: ${bobResult.entity?.currentState}`,
-        ),
-      );
-    } else {
-      onOutcomeUpdate("loser", "loser", target.id);
-      this.addLog(
-        makeLog(
-          "error",
-          `Both mutations failed — entity state may have changed. Try again.`,
-          "system",
-        ),
-      );
+    onOutcomeUpdate(
+      aliceResult.success ? "winner" : "loser",
+      bobResult.success ? "winner" : "loser",
+      target.id,
+    );
+
+    const results = [
+      { actor: "alice", name: "Alice", result: aliceResult },
+      { actor: "bob", name: "Bob", result: bobResult },
+    ] as const;
+    let commits = 0;
+    let collisions = 0;
+
+    for (const { actor, name, result } of results) {
+      if (result.success) {
+        commits++;
+        this.addLog(
+          makeLog(
+            "success",
+            `${name} committed — v${result.entity?.version}`,
+            actor,
+            `state: ${result.entity?.currentState}`,
+          ),
+        );
+      } else if (result.error?.code === "MUTATION_COLLISION") {
+        collisions++;
+        this.addLog(
+          makeLog(
+            "collision",
+            `${name} rejected — version already changed`,
+            actor,
+            `stale version: v${result.error.stale_version}`,
+          ),
+        );
+      } else {
+        this.addLog(
+          makeLog(
+            "error",
+            `${name} failed — ${result.error?.message ?? "unknown error"}`,
+            actor,
+          ),
+        );
+      }
     }
 
     this.addLog(
-      makeLog(
-        "telemetry",
-        `OCC barrier held — one atomic commit, one version rejection`,
-        "system",
-      ),
+      commits === 1 && collisions === 1
+        ? makeLog(
+            "telemetry",
+            "OCC barrier held — one atomic commit, one version rejection",
+            "system",
+          )
+        : makeLog("error", "Race inconclusive — try again", "system"),
     );
   }
 }

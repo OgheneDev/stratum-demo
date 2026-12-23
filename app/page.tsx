@@ -220,6 +220,7 @@ export default function DashboardPage() {
       activeProfileId,
       activeProfile.alice.role,
       activeProfile.bob.role,
+      activeProfile.seedEntities[0].attributes,
       updateEntities,
       (alice, bob, entityId) => {
         setAliceCollisionOutcome(alice);

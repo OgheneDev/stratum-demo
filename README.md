@@ -170,10 +170,10 @@ Alice and Bob each hold an independent WebSocket connection authenticated to the
 Clicking **Simulate Collision Race** does the following:
 
 1. Re-fetches the latest entity versions from the database
-2. Finds an entity with a transition both operators' roles can make
+2. Finds an entity with a transition both operators' roles can make — adds one if none is left
 3. Fires two conflicting mutations via `Promise.all` — Alice and Bob both target the same entity at the same version number with different payloads
 4. One write lands first and commits. The other hits the OCC version guard and receives a `409 MUTATION_COLLISION`
-5. The winning column gets a green **committed** badge. The losing column gets a red **rejected** badge, and the terminal logs the winning commit
+5. The winning column gets a green **committed** badge. The losing column gets a red **rejected** badge, and the terminal logs both the commit and the version rejection
 
 ### Telemetry terminal
 
@@ -183,7 +183,7 @@ Events are classified and color-coded:
 |---|---|---|
 | Blue | INFO | Workspace boots and switches, dispatched mutations |
 | Green | COMMIT | Successful DB mutations with version numbers |
-| Crimson | COLLISION | 409 rejections from manual mutations, with the stale version |
+| Crimson | COLLISION | 409 rejections, with the stale version |
 | Neutral | TELEMETRY | Blueprint and entity loading, collision race summary |
 | Red | ERROR | Failed boots and mutations |
 

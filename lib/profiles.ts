@@ -177,8 +177,9 @@ export const PROFILES: WorkspaceProfile[] = [
   },
 
   // ── Emergency Medicine ─────────────────────────────────────────────────────
-  // Alice: nurse — performs triage
+  // Alice: nurse — performs triage, can discharge
   // Bob: doctor — assessment, treatment, discharge
+  // The collision race needs one step both roles can make: discharge.
   {
     id: "healthcare",
     label: "Emergency Medicine",
@@ -221,7 +222,7 @@ export const PROFILES: WorkspaceProfile[] = [
         {
           from_state: "treatment",
           to_state: "discharged",
-          allowed_roles: ["doctor"],
+          allowed_roles: ["nurse", "doctor"],
           payload_schema: {
             discharge_notes: { type: "string", required: true },
           },
