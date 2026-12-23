@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import type { TransitionRule } from "@/types";
+import type { SocketStatus } from "@/types/dashboard";
 import { PROFILES } from "@/lib/profiles";
 import { makeLog } from "@/lib/logger";
 import { mutateEntity } from "@/lib/api";
@@ -11,6 +12,7 @@ import { ProfileBootService } from "@/services/profileBootService";
 import { CollisionService } from "@/services/collisionService";
 import { TopBar } from "@/components/dashboard/TopBar";
 import { MobileProfileSelector } from "@/components/dashboard/MobileProfileSelelctor";
+import { ServerWakeNotice } from "@/components/dashboard/ServerWakeNotice";
 import { DesktopLayout } from "@/components/dashboard/DesktopLayout";
 import { MobileLayout } from "@/components/dashboard/MobileLayout";
 import { CollisionSimulator } from "@/components/collision/CollisionSimulator";
@@ -61,7 +63,21 @@ export default function DashboardPage() {
     updateCollisionOutcome,
   } = useDashboardState();
 
-  const { makeSocket } = useWebSocketManager();
+  const { makeSocket, socketStatuses } = useWebSocketManager();
+
+  const getSocketStatus = (actor: "alice" | "bob"): SocketStatus =>
+    socketStatuses[`${activeProfileId}:${actor}`] ??
+    (initializing ? "connecting" : "disconnected");
+  const aliceSocketStatus = getSocketStatus("alice");
+  const bobSocketStatus = getSocketStatus("bob");
+  const activeSocketStatuses = [aliceSocketStatus, bobSocketStatus];
+  const overallSocketStatus: SocketStatus = activeSocketStatuses.includes(
+    "disconnected",
+  )
+    ? "disconnected"
+    : activeSocketStatuses.includes("connecting")
+      ? "connecting"
+      : "connected";
 
   const bootService = new ProfileBootService(
     addLog,
@@ -111,7 +127,16 @@ export default function DashboardPage() {
         setReadyProfiles((prev) => new Set([...prev, profile.id]));
       });
 
-      addLog(makeLog("success", "All workspaces ready", "system"));
+      const readyCount = results.filter(Boolean).length;
+      addLog(
+        readyCount === PROFILES.length
+          ? makeLog("success", "All workspaces ready", "system")
+          : makeLog(
+              "error",
+              `${readyCount} of ${PROFILES.length} workspaces ready`,
+              "system",
+            ),
+      );
       setInitializing(false);
     }
 
@@ -221,6 +246,7 @@ export default function DashboardPage() {
         initializing={initializing}
         readyProfiles={readyProfiles}
         activeTokens={activeTokens}
+        socketStatus={overallSocketStatus}
         onProfileChange={handleProfileChange}
         onBlueprintToggle={() => setBlueprintOpen(!blueprintOpen)}
       />
@@ -230,6 +256,8 @@ export default function DashboardPage() {
         initializing={initializing}
         onProfileChange={handleProfileChange}
       />
+
+      {initializing && <ServerWakeNotice />}
 
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         <BlueprintInspectorWrapper
@@ -243,6 +271,8 @@ export default function DashboardPage() {
         <DesktopLayout
           activeEntities={activeEntities}
           isLoading={isLoading}
+          aliceSocketStatus={aliceSocketStatus}
+          bobSocketStatus={bobSocketStatus}
           collisionEntityId={collisionEntityId}
           aliceCollisionOutcome={aliceCollisionOutcome}
           bobCollisionOutcome={bobCollisionOutcome}
@@ -256,6 +286,8 @@ export default function DashboardPage() {
           onMobileTabChange={(tab) => setMobileTab(tab)}
           activeEntities={activeEntities}
           isLoading={isLoading}
+          aliceSocketStatus={aliceSocketStatus}
+          bobSocketStatus={bobSocketStatus}
           collisionEntityId={collisionEntityId}
           aliceCollisionOutcome={aliceCollisionOutcome}
           bobCollisionOutcome={bobCollisionOutcome}

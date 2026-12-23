@@ -1,6 +1,7 @@
 "use client";
 
 import type { WorkflowEntity, CollisionOutcome, TransitionRule } from "@/types";
+import type { SocketStatus } from "@/types/dashboard";
 import clsx from "clsx";
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
   actorLabel: string;
   actorRole: string;
   loading: boolean;
+  socketStatus: SocketStatus;
   collisionEntityId?: string;
   collisionOutcome?: CollisionOutcome;
   onMutate: (entity: WorkflowEntity) => void;
@@ -34,6 +36,12 @@ const STATE_STYLES: Record<string, { dot: string; text: string }> = {
   discharged: { dot: "bg-emerald-400", text: "text-emerald-400" },
 };
 
+const SOCKET_STYLES: Record<SocketStatus, { dot: string; label: string }> = {
+  connecting: { dot: "bg-amber-400 animate-pulse", label: "ws connecting…" },
+  connected: { dot: "bg-emerald-400 animate-pulse", label: "ws connected" },
+  disconnected: { dot: "bg-rose-400", label: "ws disconnected" },
+};
+
 function getStateStyle(state: string) {
   return STATE_STYLES[state] ?? { dot: "bg-slate-400", text: "text-slate-400" };
 }
@@ -44,6 +52,7 @@ export function EntityTable({
   actorLabel,
   actorRole,
   loading,
+  socketStatus,
   collisionEntityId,
   collisionOutcome,
   onMutate,
@@ -69,9 +78,14 @@ export function EntityTable({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span
+            className={clsx(
+              "w-1.5 h-1.5 rounded-full",
+              SOCKET_STYLES[socketStatus].dot,
+            )}
+          />
           <span className="font-mono text-[10px] text-slate-600">
-            ws connected
+            {SOCKET_STYLES[socketStatus].label}
           </span>
         </div>
       </div>

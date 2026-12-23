@@ -7,6 +7,7 @@ import {
   Layers,
 } from "lucide-react";
 import type { WorkspaceProfile, ProfileTokens } from "@/types";
+import type { SocketStatus } from "@/types/dashboard";
 import { ProfileSelector } from "./ProfileSelector";
 import { PROFILES } from "@/lib/profiles";
 
@@ -15,6 +16,7 @@ interface TopBarProps {
   initializing: boolean;
   readyProfiles: Set<string>;
   activeTokens: ProfileTokens | null;
+  socketStatus: SocketStatus;
   onProfileChange: (profile: WorkspaceProfile) => void;
   onBlueprintToggle: () => void;
 }
@@ -24,6 +26,7 @@ export function TopBar({
   initializing,
   readyProfiles,
   activeTokens,
+  socketStatus,
   onProfileChange,
   onBlueprintToggle,
 }: TopBarProps) {
@@ -66,6 +69,7 @@ export function TopBar({
           initializing={initializing}
           readyProfiles={readyProfiles}
           activeTokens={activeTokens}
+          socketStatus={socketStatus}
         />
 
         <button
@@ -79,7 +83,38 @@ export function TopBar({
   );
 }
 
-function StatusIndicator({ initializing, readyProfiles, activeTokens }: any) {
+const LIVE_STYLES: Record<
+  SocketStatus,
+  { dot: string; text: string; label: string }
+> = {
+  connecting: {
+    dot: "bg-amber-400",
+    text: "text-amber-400/70",
+    label: "connecting…",
+  },
+  connected: {
+    dot: "bg-emerald-400",
+    text: "text-emerald-500/70",
+    label: "live",
+  },
+  disconnected: {
+    dot: "bg-rose-400",
+    text: "text-rose-400/70",
+    label: "offline",
+  },
+};
+
+function StatusIndicator({
+  initializing,
+  readyProfiles,
+  activeTokens,
+  socketStatus,
+}: Pick<
+  TopBarProps,
+  "initializing" | "readyProfiles" | "activeTokens" | "socketStatus"
+>) {
+  const live = LIVE_STYLES[socketStatus];
+
   return (
     <>
       {initializing && (
@@ -110,11 +145,17 @@ function StatusIndicator({ initializing, readyProfiles, activeTokens }: any) {
 
       <div className="flex items-center gap-1.5">
         <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+          {socketStatus === "connected" && (
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40" />
+          )}
+          <span
+            className={`relative inline-flex rounded-full h-2 w-2 ${live.dot}`}
+          />
         </span>
-        <span className="font-mono text-[9px] text-emerald-500/70 hidden sm:block">
-          live
+        <span
+          className={`font-mono text-[9px] hidden sm:block ${live.text}`}
+        >
+          {live.label}
         </span>
       </div>
     </>

@@ -1,6 +1,6 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { io, Socket } from "socket.io-client";
-import { WS_URL } from "@/types/dashboard";
+import { WS_URL, type SocketStatus } from "@/types/dashboard";
 import type { LogEntry, WsEntityUpdatedPayload } from "@/types";
 import { makeLog } from "@/lib/logger";
 
@@ -10,6 +10,11 @@ export function useWebSocketManager() {
     // We'll use a callback pattern
   }, []);
 
+  // Keyed by `${profileId}:${actor}`; a missing key means no socket was created.
+  const [socketStatuses, setSocketStatuses] = useState<
+    Record<string, SocketStatus>
+  >({});
+
   function makeSocket(
     token: string,
     actor: "alice" | "bob",
@@ -17,12 +22,24 @@ export function useWebSocketManager() {
     tenantId: string,
     onEntityUpdate: (payload: WsEntityUpdatedPayload) => void,
   ): Socket {
+    const setStatus = (status: SocketStatus) =>
+      setSocketStatuses((prev) => ({
+        ...prev,
+        [`${profileId}:${actor}`]: status,
+      }));
+
+    setStatus("connecting");
+
     const socket = io(WS_URL, {
       auth: { token },
       transports: ["websocket"],
       reconnection: true,
       reconnectionDelay: 1000,
     });
+
+    socket.on("connect", () => setStatus("connected"));
+    socket.on("connect_error", () => setStatus("disconnected"));
+    socket.on("disconnect", () => setStatus("disconnected"));
 
     socket.on("connect", () =>
       addLog(
@@ -61,5 +78,5 @@ export function useWebSocketManager() {
     return socket;
   }
 
-  return { makeSocket };
+  return { makeSocket, socketStatuses };
 }

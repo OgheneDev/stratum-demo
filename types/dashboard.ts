@@ -9,6 +9,8 @@ export interface ProfileCache {
   bobSocket: Socket;
 }
 
+export type SocketStatus = "connecting" | "connected" | "disconnected";
+
 export interface MutateTarget {
   entity: WorkflowEntity;
   actor: "alice" | "bob";

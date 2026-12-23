@@ -4,6 +4,7 @@ import type {
   CollisionOutcome,
   TransitionRule,
 } from "@/types";
+import type { SocketStatus } from "@/types/dashboard";
 import { EntityTable } from "./EntityTable";
 
 interface MobileLayoutProps {
@@ -11,6 +12,8 @@ interface MobileLayoutProps {
   onMobileTabChange: (tab: "alice" | "bob") => void;
   activeEntities: WorkflowEntity[];
   isLoading: boolean;
+  aliceSocketStatus: SocketStatus;
+  bobSocketStatus: SocketStatus;
   collisionEntityId?: string;
   aliceCollisionOutcome: CollisionOutcome;
   bobCollisionOutcome: CollisionOutcome;
@@ -24,6 +27,8 @@ export function MobileLayout({
   onMobileTabChange,
   activeEntities,
   isLoading,
+  aliceSocketStatus,
+  bobSocketStatus,
   collisionEntityId,
   aliceCollisionOutcome,
   bobCollisionOutcome,
@@ -76,6 +81,7 @@ export function MobileLayout({
           <EntityTable
             entities={activeEntities}
             actor="alice"
+            socketStatus={aliceSocketStatus}
             loading={isLoading}
             collisionEntityId={collisionEntityId}
             collisionOutcome={aliceCollisionOutcome}
@@ -88,6 +94,7 @@ export function MobileLayout({
           <EntityTable
             entities={activeEntities}
             actor="bob"
+            socketStatus={bobSocketStatus}
             loading={isLoading}
             collisionEntityId={collisionEntityId}
             collisionOutcome={bobCollisionOutcome}

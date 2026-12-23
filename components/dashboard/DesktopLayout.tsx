@@ -4,11 +4,14 @@ import type {
   CollisionOutcome,
   TransitionRule,
 } from "@/types";
+import type { SocketStatus } from "@/types/dashboard";
 import { EntityTable } from "./EntityTable";
 
 interface DesktopLayoutProps {
   activeEntities: WorkflowEntity[];
   isLoading: boolean;
+  aliceSocketStatus: SocketStatus;
+  bobSocketStatus: SocketStatus;
   collisionEntityId?: string;
   aliceCollisionOutcome: CollisionOutcome;
   bobCollisionOutcome: CollisionOutcome;
@@ -20,6 +23,8 @@ interface DesktopLayoutProps {
 export function DesktopLayout({
   activeEntities,
   isLoading,
+  aliceSocketStatus,
+  bobSocketStatus,
   collisionEntityId,
   aliceCollisionOutcome,
   bobCollisionOutcome,
@@ -33,6 +38,7 @@ export function DesktopLayout({
         <EntityTable
           entities={activeEntities}
           actor="alice"
+          socketStatus={aliceSocketStatus}
           loading={isLoading}
           collisionEntityId={collisionEntityId}
           collisionOutcome={aliceCollisionOutcome}
@@ -46,6 +52,7 @@ export function DesktopLayout({
         <EntityTable
           entities={activeEntities}
           actor="bob"
+          socketStatus={bobSocketStatus}
           loading={isLoading}
           collisionEntityId={collisionEntityId}
           collisionOutcome={bobCollisionOutcome}
