@@ -1,6 +1,6 @@
 # Stratum Showcase Dashboard
 
-Interactive demo frontend for [Stratum](https://github.com/ogheneDev/stratum-backend), a multi-tenant workflow engine API. Built to demonstrate real-time state synchronization, optimistic concurrency control, and tenant isolation without any registration flow.
+Interactive demo frontend for [Stratum](https://github.com/OgheneDev/stratum-backend), a multi-tenant workflow engine API. Built to demonstrate real-time state synchronization, optimistic concurrency control, and tenant isolation without any registration flow.
 
 ---
 
@@ -9,9 +9,9 @@ Interactive demo frontend for [Stratum](https://github.com/ogheneDev/stratum-bac
 The dashboard is a single-page monitoring panel that connects directly to a live Stratum backend. It lets you observe the engine's core guarantees in action:
 
 - Two independent operators mutating shared entities in real time
-- A Redis pub/sub broadcast propagating state changes across both sessions within milliseconds
+- WebSocket broadcasts pushing each state change to both sessions as it happens
 - A controlled collision race that proves the OCC write barrier works under concurrent load
-- A live telemetry terminal logging every network event with millisecond precision
+- A live telemetry terminal logging what each operator does with millisecond precision
 
 There is no mock layer. Every HTTP request and WebSocket event targets the real backend.
 
@@ -21,7 +21,7 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 
 | Layer | Technology |
 |---|---|
-| Framework | Next.js 14 (App Router) |
+| Framework | Next.js 16 (App Router) |
 | Language | TypeScript |
 | Styling | Tailwind CSS |
 | Real-time | Socket.IO client |
@@ -38,12 +38,12 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 │
 ├── components/
 │   ├── dashboard/
-│   │   ├── DashboardPage.tsx         # Main dashboard orchestrator (~120 lines)
 │   │   ├── ProfileSelector.tsx       # Industry workspace switcher
 │   │   ├── EntityTable.tsx           # Per-operator entity list with state badges
 │   │   ├── MutateModal.tsx           # Transition picker with payload field inputs
 │   │   ├── TopBar.tsx                # Header with status indicators
-│   │   ├── MobileProfileSelector.tsx # Mobile-friendly profile switcher
+│   │   ├── MobileProfileSelelctor.tsx # Mobile-friendly profile switcher
+│   │   ├── ServerWakeNotice.tsx      # Notice shown while the backend wakes up
 │   │   ├── DesktopLayout.tsx         # Desktop side-by-side entity tables
 │   │   ├── MobileLayout.tsx          # Mobile tabbed entity tables
 │   │   └── BlueprintInspectorWrapper.tsx # Wrapper for blueprint sidebar
@@ -58,7 +58,7 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 │       └── Terminal.tsx              # Append-only telemetry log console
 │
 ├── hooks/
-│   ├── useDashboardState.ts          # Dashboard state management
+│   ├── useDashboardState.tsx         # Dashboard state management
 │   └── useWebSocketManager.ts        # WebSocket connection management
 │
 ├── services/
@@ -72,10 +72,10 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 │
 ├── types/
 │   ├── index.ts                      # Shared TypeScript types (existing)
-│   └── dashboard.ts                  # Dashboard-specific types (ProfileCache, MutateTarget, etc.)
+│   └── dashboard.ts                  # Dashboard-specific types and WS_URL
 │
 └── utils/
-    └── constants.ts                  # Constants like WS_URL, STATE_COLORS
+    └── constants.ts                  # Colors for each workflow state
 ```
 
 ---
@@ -83,7 +83,7 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 ## Prerequisites
 
 - Node.js 20+
-- A running instance of the [Stratum backend](https://github.com/ogheneDev/stratum-backend)
+- A running instance of the [Stratum backend](https://github.com/OgheneDev/stratum-backend)
 - Three registered tenants on that backend (one per industry profile)
 
 ---
@@ -93,16 +93,14 @@ There is no mock layer. Every HTTP request and WebSocket event targets the real 
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/ogheneDev/stratum-dashboard.git
-cd stratum-dashboard
+git clone https://github.com/OgheneDev/stratum-demo.git
+cd stratum-demo
 npm install
 ```
 
 ### 2. Configure environment
 
-```bash
-cp .env.local.example .env.local
-```
+Create a `.env.local` file in the project root:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:4000
@@ -123,20 +121,20 @@ POST /tenants/register   { "name": "Metro Health" }    → save api_key
 
 ### 4. Paste the API keys into profiles
 
-Open `src/lib/profiles.ts` and replace the placeholder for each profile:
+Open `lib/profiles.ts` and replace the placeholder for each profile:
 
 ```typescript
 // Logistics & Fleet
-apiKey: "eaas_abc123...",   // paste Swift Cargo api_key here
+apiKey: "strat_abc123...",   // paste Swift Cargo api_key here
 
 // Aviation Operations
-apiKey: "eaas_def456...",   // paste Sky Route api_key here
+apiKey: "strat_def456...",   // paste Sky Route api_key here
 
 // Emergency Medicine
-apiKey: "eaas_ghi789...",   // paste Metro Health api_key here
+apiKey: "strat_ghi789...",   // paste Metro Health api_key here
 ```
 
-The dashboard calls `POST /tenants/token` at runtime to issue fresh JWTs for Alice and Bob on every profile load. Nothing is hardcoded beyond the API key.
+The dashboard calls `POST /tenants/token` at runtime to issue fresh JWTs for Alice and Bob on every page load. These API keys ship in the browser bundle, so only use demo tenants here.
 
 ### 5. Start the dashboard
 
@@ -152,40 +150,42 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Profile boot sequence
 
-Selecting a workspace triggers a coordinated boot sequence:
+Opening the dashboard boots all three workspaces in parallel. For each one it:
 
-1. Issues fresh JWT tokens for Alice (dispatcher) and Bob (dispatcher) simultaneously via `Promise.all`
-2. Tears down existing WebSocket connections and opens two new authenticated ones
+1. Issues fresh JWTs for Alice and Bob simultaneously via `Promise.all`, each with their role in that workspace
+2. Opens two authenticated WebSocket connections
 3. Fetches the active blueprint from the backend — uploads the pre-baked config if none exists
-4. Fetches existing entities for this tenant — seeds demo data if the database is empty
+4. Fetches existing entities for the tenant — seeds demo data if there are none
 
-All steps are logged in real time to the telemetry terminal at the bottom of the screen.
+If the backend is asleep, a notice explains that waking it can take up to a minute.
+
+Boot progress is logged to the telemetry terminal at the bottom of the screen.
 
 ### Dual operator columns
 
-Alice and Bob each hold an independent WebSocket connection authenticated to the same tenant stream. Both columns render the same entity list. When either operator mutates an entity, the backend commits the change and publishes to a Redis channel. Both WebSocket connections receive the broadcast and update simultaneously — no polling, no manual refresh.
+Alice and Bob each hold an independent WebSocket connection authenticated to the same tenant stream. Both columns render the same entity list. When either operator mutates an entity, the backend commits the change and emits it to the tenant's WebSocket room. Both connections receive the event and update — no polling, no manual refresh.
 
 ### Collision simulation
 
-Clicking **simulate microsecond collision race** does the following:
+Clicking **Simulate Collision Race** does the following:
 
 1. Re-fetches the latest entity versions from the database
-2. Finds an entity in a state the `dispatcher` role can transition
+2. Finds an entity with a transition both operators' roles can make
 3. Fires two conflicting mutations via `Promise.all` — Alice and Bob both target the same entity at the same version number with different payloads
 4. One write lands first and commits. The other hits the OCC version guard and receives a `409 MUTATION_COLLISION`
-5. The winning column gets a green **committed** badge. The losing column gets a red **rejected** badge and logs the exact error
+5. The winning column gets a green **committed** badge. The losing column gets a red **rejected** badge, and the terminal logs the winning commit
 
 ### Telemetry terminal
 
-Every network event is classified and color-coded:
+Events are classified and color-coded:
 
 | Color | Level | Meaning |
 |---|---|---|
-| Blue | INFO | Connection handshakes, token issuance, profile loads |
+| Blue | INFO | Workspace boots and switches, dispatched mutations |
 | Green | COMMIT | Successful DB mutations with version numbers |
-| Crimson | COLLISION | 409 rejections with expected vs received version detail |
-| Neutral | TELEMETRY | Redis pub/sub propagation, audit worker dispatches |
-| Red | ERROR | Failed requests, connection errors |
+| Crimson | COLLISION | 409 rejections from manual mutations, with the stale version |
+| Neutral | TELEMETRY | Blueprint and entity loading, collision race summary |
+| Red | ERROR | Failed boots and mutations |
 
 The terminal is append-only and capped at 500 lines. It auto-scrolls to the latest event.
 
@@ -204,7 +204,7 @@ Tracks flight turnarounds through: `landed → deboarding → cleaning → fueli
 **Emergency Medicine** (`metrohealth-55`)
 Tracks ER triage cases through: `waiting → triage → assessment → treatment → discharged`
 
-Switching profiles tears down all active connections and boots a fresh session for the new tenant. Entities seeded under one profile are never visible from another — tenant isolation is enforced at the database query level on the backend.
+All three workspaces stay connected, so switching between them is instant. Entities seeded under one profile are never visible from another — tenant isolation is enforced at the database query level on the backend.
 
 ---
 
@@ -220,5 +220,5 @@ npm start        # Start production server
 
 ## Related
 
-- [Stratum Backend](https://github.com/ogheneDev/stratum-backend) — the engine this dashboard connects to
-- [Stratum README](https://github.com/ogheneDev/stratum-backend#readme) — full API reference, architecture notes, and setup guide
+- [Stratum Backend](https://github.com/OgheneDev/stratum-backend) — the engine this dashboard connects to
+- [Stratum README](https://github.com/OgheneDev/stratum-backend#readme) — full API reference, architecture notes, and setup guide
